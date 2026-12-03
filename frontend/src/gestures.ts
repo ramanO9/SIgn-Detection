@@ -13,5 +13,7 @@ export const gestureLabel = (id: string) => {
   const gesture = GESTURES.find((g) => g.id === id);
   return gesture ? `${gesture.emoji} ${gesture.description}` : id;
 };
+export const gestureSpeechById = (id: string) =>
+  GESTURES.find((g) => g.id === id)?.description ?? id;
 export const gestureSpeechText = (label: string) =>
   GESTURES.find((g) => `${g.emoji} ${g.description}` === label)?.description ?? label;

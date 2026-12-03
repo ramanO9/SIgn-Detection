@@ -1,15 +1,71 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, Copy, Trash2, Volume2 } from "lucide-react";
 import { Card, Dot, Page } from "../components/Ui";
 import { useRecognizer } from "../hooks/useRecognizer";
-import { gestureLabel, gestureSpeechText } from "../gestures";
+import { gestureLabel, gestureSpeechById, gestureSpeechText } from "../gestures";
 import type { Settings } from "../types";
 const CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+let cachedVoice: SpeechSynthesisVoice | null = null;
+let speakTimer: number | undefined;
+
+function pickLocalVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  return (
+    voices.find((v) => v.localService && v.lang.toLowerCase().startsWith("en")) ??
+    voices.find((v) => v.localService) ??
+    voices.find((v) => v.lang.toLowerCase().startsWith("en")) ??
+    voices[0]
+  );
+}
+
+function speakText(phrase: string) {
+  if (!phrase || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const synth = window.speechSynthesis;
+  window.clearTimeout(speakTimer);
+  const startSpeech = () => {
+    const u = new SpeechSynthesisUtterance(phrase);
+    const voice = cachedVoice ?? (cachedVoice = pickLocalVoice());
+    if (voice) u.voice = voice;
+    u.lang = voice?.lang || "en-US";
+    u.rate = 1.05;
+    synth.speak(u);
+  };
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    // Defer slightly after cancel() so Chromium does not stall or drop the next utterance.
+    speakTimer = window.setTimeout(startSpeech, 25);
+  } else {
+    startSpeech();
+  }
+}
+
 export default function Live() {
-  const [settings, setSettings] = useState<Settings>({ threshold: 0.7, stableFrames: 4 });
-  const { videoRef, conn, cameraOn, error, result, text, setText, start, stop } = useRecognizer(settings);
+  const [settings, setSettings] = useState<Settings>({ threshold: 0.7, stableFrames: 2 });
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const autoSpeakRef = useRef(autoSpeak);
+  autoSpeakRef.current = autoSpeak;
+  const onAccept = useCallback((labelId: string) => {
+    if (autoSpeakRef.current) speakText(gestureSpeechById(labelId));
+  }, []);
+  const { videoRef, conn, cameraOn, error, result, text, setText, start, stop } = useRecognizer(settings, onAccept);
   const canvas = useRef<HTMLCanvasElement>(null);
   const hand = !!result?.hand;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const refreshVoice = () => { cachedVoice = pickLocalVoice(); };
+    refreshVoice();
+    synth.addEventListener?.("voiceschanged", refreshVoice);
+    return () => {
+      window.clearTimeout(speakTimer);
+      synth.removeEventListener?.("voiceschanged", refreshVoice);
+      synth.cancel();
+    };
+  }, []);
   useEffect(() => { // overlay is drawn in the mirrored coordinate space returned by the backend; video is CSS-mirrored to match
     const c = canvas.current; if (!c) return;
     const ctx = c.getContext("2d")!; c.width = 640; c.height = 480; ctx.clearRect(0, 0, 640, 480);
@@ -57,6 +113,10 @@ export default function Live() {
               <input type="range" min={0.3} max={0.99} step={0.01} value={settings.threshold} className="w-full accent-brand" onChange={(e) => setSettings({ ...settings, threshold: +e.target.value })} /></label>
             <label className="block">Stable frames required: {settings.stableFrames}
               <input type="range" min={1} max={12} value={settings.stableFrames} className="w-full accent-brand" onChange={(e) => setSettings({ ...settings, stableFrames: +e.target.value })} /></label>
+            <label className="flex cursor-pointer items-center justify-between gap-2 pt-1">
+              <span>Auto-speak detected signs</span>
+              <input type="checkbox" checked={autoSpeak} className="h-4 w-4 accent-brand" onChange={(e) => setAutoSpeak(e.target.checked)} />
+            </label>
           </Card>
         </div>
       </div>
@@ -64,7 +124,7 @@ export default function Live() {
         <div className="mb-2 flex items-center justify-between"><h2 className="font-medium">Recognized text</h2>
           <div className="flex gap-2">
             <button className="btn-ghost" onClick={() => navigator.clipboard?.writeText(joined)} disabled={!joined}><Copy size={14} />Copy</button>
-            <button className="btn-ghost" onClick={() => speechSynthesis.speak(new SpeechSynthesisUtterance(spoken))} disabled={!joined}><Volume2 size={14} />Speak</button>
+            <button className="btn-ghost" onClick={() => speakText(spoken)} disabled={!joined}><Volume2 size={14} />Speak</button>
             <button className="btn-ghost" onClick={() => setText([])} disabled={!joined}><Trash2 size={14} />Clear</button></div></div>
         <p className="min-h-[3rem] rounded-xl bg-black/30 p-3">{joined || <span className="text-slate-500">Recognized gestures appear here once stable and above the threshold.</span>}</p>
       </Card>
