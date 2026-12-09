@@ -35,13 +35,6 @@ signai/
 
 ## Installation
 
-Clone the repository:
-
-```bash
-git clone https://github.com/VivekSingh8077/sign-detection.git
-cd sign-detection
-```
-
 Create a virtual environment:
 
 ```bash
@@ -59,13 +52,3 @@ Install dependencies:
 ```bash
 pip install -r requirements.txt
 ```
-
-## Running the Project
-
-Follow the application-specific instructions in the project source files.
-
-## Author
-
-Vivek Singh
-
-GitHub: https://github.com/VivekSingh8077
